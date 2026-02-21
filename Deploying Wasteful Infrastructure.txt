@@ -1,0 +1,179 @@
+Steps To Follow
+
+Step 1: Launch the CloudFormation Stack
+CloudFormation allows us to create multiple related AWS resources with a single template, ensuring consistent deployment and easy cleanup.
+
+Go to AWS Management Console → CloudFormation → Create Stack
+Prepare template: Choose an existing template
+Download Clouformation template from here: wasteful-infra-template.yaml
+Choose Upload a template file and select the provided wasteful-infra-template.yaml from the project files.
+
+
+Click Next > Enter a stack name (e.g., CostGuardian-Wasteful-Infra).
+Stack Naming Best Practice:
+
+Use descriptive names that indicate the project and purpose. This helps identify resources later during cleanup.
+
+
+
+Step 2: Configure Stack Parameters
+These parameters tell CloudFormation where to deploy your resources. Proper subnet selection is crucial for successful deployment.
+
+Required Parameters:
+
+VPC-Id: Your Virtual Private Cloud - the isolated network where resources will be created
+SubnetId: First public subnet - provides internet access for EC2 instances
+SubnetId2: Second public subnet - must be in a different Availability Zone for load balancer requirements
+
+
+💡 Finding Your Parameters:
+
+Go to VPC Console → Your VPCs to find your VPC ID
+
+
+Go to VPC Console → Subnets to find subnet IDs (ensure they're in different AZs)
+
+
+⚠️ Critical Subnet Selection Rules:
+
+Choose subnets from these AZs only: us-east-1a, us-east-1b, us-east-1c, us-east-1d, or us-east-1f
+AVOID us-east-1e - This AZ doesn't support t3.small instances, causing deployment failure
+Select different AZs - AWS load balancers require subnets in multiple zones
+Why AZ Selection Matters: AWS distributes instance types differently across Availability Zones. Some older AZs don't support newer instance types, which would cause our CloudFormation stack to fail.
+
+
+
+Step 3: Deploy the Stack
+This step actually creates all the wasteful resources we'll analyze later.
+
+Click Next → Next → Submit (Review & Create Stack**)**.
+Wait for the stack status to show CREATE_COMPLETE (takes 5-10 minutes)
+
+
+Troubleshooting Common Deployment Issues:
+
+If instances fail to create, verify subnets are not in us-east-1e
+Ensure selected subnets have internet gateway access
+Check that both subnets belong to the selected VPC
+
+
+
+
+Step 4: Resources Created by the Stack
+Each resource represents a common real-world inefficiency you'll encounter as a Solutions Architect. The template creates these intentionally wasteful resources:
+
+Two oversized EC2 instances (t3.small) - Over-provisioned compute that could use t3.micro, still wasting ~$15/month each
+Three unattached EBS volumes (50GB, 50GB, 100GB) - Pure storage waste costing ~$20/month total
+Two unattached Elastic IP addresses - Common oversight generating $7.20/month when unused
+An S3 bucket for static website hosting using Standard storage without lifecycle policies - Inefficient storage management
+Overly permissive security groups - Opens HTTP (port 80) and SSH (port 22) to all IPs (0.0.0.0/0)
+All resources are tagged with:
+
+Project: CostGuardian for easy identification
+CostOptimization: <specific waste type> describing the inefficiency
+
+
+
+
+Step 5: Manual S3 Configuration (Required)
+Some AWS resources require manual configuration that CloudFormation cannot fully automate, particularly S3 bucket policies and static website hosting.
+
+5.1: Configure S3 Bucket Policy
+Go to S3 Console → Buckets → costguardian-frontend-<account-id>-<region>
+Click the Permissions tab
+Scroll down to Bucket policy section
+If the policy section is empty, click Edit and paste this policy:
+{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Sid": "PublicReadGetObject",
+            "Effect": "Allow",
+            "Principal": "*",
+            "Action": "s3:GetObject",
+            "Resource": "arn:aws:s3:::costguardian-frontend-<account-id>-<region>/*"
+        }
+    ]
+}
+Replace placeholders: Update <account-id> and <region> with your actual AWS account ID and region
+
+
+Click Save changes
+Security Note: This policy makes bucket contents publicly readable. In production, you'd use CloudFront and more restrictive policies.
+5.2: Upload Website Content
+Purpose: Creates actual content in the S3 bucket so we can demonstrate storage optimization techniques later.
+
+Download this file: index.html
+Upload to S3: In the same S3 bucket, go to the Objects tab
+Click Upload → Add files and select your index.html file
+
+
+Click Upload (the file will inherit public read permissions from the bucket policy)
+Verify website functionality:
+Go to the bucket Properties tab
+Scroll down to Static website hosting
+Copy the Bucket website endpoint URL
+Format: http://costguardian-frontend-<account-id>-<region>.s3-website-<region>.amazonaws.com
+
+
+Open it in your browser to verify the site works
+
+
+Why We're Creating a Website: This gives us realistic S3 usage patterns to analyze and optimize, including potential lifecycle policy improvements.
+
+
+
+Step 6: Validate Deployed Resources
+Verification ensures all wasteful resources are properly created and generating the expected costs for our optimization exercises.
+
+EC2 Console:
+
+Instances: Confirm one t3.small and one t3.medium, instances are running in different AZs
+
+
+Volumes: Verify three unattached volumes (50GB, 50GB, 100GB) - these should show as "available" not "in-use"
+Key Point: "Available" means unattached = wasteful spending
+
+
+Elastic IPs: Verify two unattached Elastic IP addresses (should show as "not associated")
+
+
+S3 Console Verification:
+
+Buckets: Verify the CostGuardian frontend bucket exists
+
+
+Management tab: Confirm no lifecycle rules are configured
+
+
+Properties tab: Verify website hosting is enabled with index.html as index document
+
+
+Security Groups:
+
+EC2 Console → Security Groups: Find "SimpleSecurityGroup"
+Inbound rules: Confirm overly broad access (0.0.0.0/0) for ports 22 and 80
+
+
+
+Step 7: Review Cost-Generating Resources
+The following resources will generate immediate costs:
+
+EC2 instances: ~$0.0208/hour each (t3.small) = ~$30/month for both
+EBS volumes: ~$0.10/GB/month for unattached storage = ~$20/month total
+Elastic IPs: $0.005/hour each when unattached = ~$7.20/month total
+S3 storage: Standard pricing without lifecycle optimization (minimal for empty bucket)
+Total estimated monthly cost: $30-40 (as shown in CloudFormation outputs)
+
+
+
+Step 8: Allow Usage Data Collection
+Leave all resources running for 1–2 hours minimum
+This allows AWS to gather usage and cost metrics needed for the next steps
+Cost Explorer and AWS Budgets need time to populate data
+Trusted Advisor recommendations will become available
+Step 8: Allow Usage Data Collection
+Leave all resources running for 1–2 hours minimum
+This allows AWS to gather usage and cost metrics needed for the next steps
+Cost Explorer and AWS Budgets need time to populate data
+Trusted Advisor recommendations will become available

@@ -1,0 +1,69 @@
+{
+  "description": "Automates cleanup of unattached EBS volumes and unassociated Elastic IPs.",
+  "schemaVersion": "0.3",
+  "assumeRole": "{{ AutomationAssumeRole }}",
+  "parameters": {
+    "AutomationAssumeRole": {
+      "type": "String",
+      "description": "IAM role that allows Automation to clean up resources"
+    },
+    "Approver": {
+      "type": "String",
+      "description": "Email or ARN of the approver for cleanup actions"
+    }
+  },
+  "mainSteps": [
+    {
+      "name": "FindUnattachedVolumes",
+      "action": "aws:executeAwsApi",
+      "inputs": {
+        "Service": "ec2",
+        "Api": "DescribeVolumes",
+        "Filters": [{"Name": "status", "Values": ["available"]}]
+      },
+      "outputs": [{"Name": "VolumeIds", "Selector": "$.Volumes..VolumeId", "Type": "StringList"}]
+    },
+    {
+      "name": "FindUnassociatedEIPs",
+      "action": "aws:executeAwsApi",
+      "inputs": {
+        "Service": "ec2",
+        "Api": "DescribeAddresses",
+        "Filters": [{"Name": "domain", "Values": ["vpc"]}]
+      },
+      "outputs": [{"Name": "EipAllocationIds", "Selector": "$.Addresses[?AssociationId==null].AllocationId", "Type": "StringList"}]
+    },
+    {
+      "name": "ApproveDeletion",
+      "action": "aws:approve",
+      "inputs": {
+        "Approvers": ["{{ Approver }}"],
+        "MinRequiredApprovals": 1,
+        "Message": "Approve cleanup of Volumes: {{ FindUnattachedVolumes.VolumeIds }} and EIPs: {{ FindUnassociatedEIPs.EipAllocationIds }}?"
+      }
+    },
+    {
+      "name": "DeleteResources",
+      "action": "aws:executeScript",
+      "inputs": {
+        "Runtime": "python3.12",
+        "Handler": "cleanup_handler",
+        "InputPayload": {
+          "volumes": "{{ FindUnattachedVolumes.VolumeIds }}",
+          "eips": "{{ FindUnassociatedEIPs.EipAllocationIds }}"
+        },
+        "Script": "import boto3\\n\\ndef cleanup_handler(event, context):\\n    ec2 = boto3.client('ec2')\\n    results = []\\n    for vol in event.get('volumes', []):\\n        try:\\n            ec2.delete_volume(VolumeId=vol)\\n            results.append(f'Deleted volume: {vol}')\\n        except Exception as e:\\n            results.append(f'Failed volume {vol}: {str(e)}')\\n    for eip in event.get('eips', []):\\n        try:\\n            ec2.release_address(AllocationId=eip)\\n            results.append(f'Released EIP: {eip}')\\n        except Exception as e:\\n            results.append(f'Failed EIP {eip}: {str(e)}')\\n    return {\\"status\\": \\"completed\\", \\"details\\": results}"
+      }
+    },
+    {
+      "name": "NotifySuccess",
+      "action": "aws:executeAwsApi",
+      "inputs": {
+        "Service": "sns",
+        "Api": "Publish",
+        "TopicArn": "arn:aws:sns:REGION:ACCOUNT_ID:CostGuardianAlerts",
+        "Message": "Cleanup completed for unattached Volumes and EIPs. Check details in Automation execution output."
+      }
+    }
+  ]
+}

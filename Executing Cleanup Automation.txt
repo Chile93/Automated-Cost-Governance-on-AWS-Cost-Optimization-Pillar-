@@ -1,0 +1,84 @@
+Step by Step Implementation
+Step 1: Execute the Automation Document
+The CostGuardian-Cleanup SSM Automation Document scans for unused resources and removes them only after manual approval from an authorized IAM role.
+
+Steps:
+Navigate to AWS Systems Manager → Automation in the AWS Console.
+Locate and select CostGuardian-Cleanup (the document created in previous steps).
+Click Execute to start the automation process.
+
+
+Choose Simple execution to manually review all actions.
+Fill in the Input parameters:
+AutomationAssumeRole: Leave as CostGuardian-AutomationRole
+Approver: Enter the IAM role's ARN subscribed to the CostGuardianAlerts SNS topic to receive approval requests.
+
+
+Click Execute to start scanning for unused resources.
+The automation will pause at the ApproveDeletion step
+
+
+Navigate to Systems Manager → Automation → Executions.
+Select the running execution > Actions > Approve/Deny
+
+
+Log in as the Approver IAM user (not root) and manually click Approve to proceed.
+
+
+Once approved, automation will:
+Delete all unattached EBS volumes detected.
+Release all unassociated Elastic IP addresses.
+
+
+You will receive a final SNS email notification once the cleanup process has been completed (if your SNS topic and email subscription are set up and confirmed).
+
+
+Manual Verification in EC2 Console (Recommended):
+Go to EC2 → Volumes:
+Verify that unattached volumes flagged by automation are no longer present.
+
+
+Navigate to EC2 → Elastic IPs:
+Confirm that unused Elastic IPs have been released.
+
+
+If any flagged resources still exist, investigate permissions or retry execution.
+Step 2: Manually Delete Idle EC2 Instances
+Automation does not terminate active EC2 instances, even if idle. You must review and delete them manually:
+
+Go to EC2 → Instances in the AWS Console.
+Identify idle instances (not used for workloads or testing).
+Select each instance → Instance state → Terminate.
+
+
+Confirm termination.
+Wait for the status to change to terminated.
+Validate that your monthly cost estimate decreases in the AWS Billing Dashboard after termination. (optional)
+Why? Automation only removes unused EBS volumes and Elastic IPs. Stopped or idle EC2 instances still incur costs for storage or reserved capacity, so manual deletion ensures maximum cost savings.
+Step 3: Apply S3 Lifecycle Policy
+Use lifecycle rules to automatically move old or rarely accessed files to cheaper storage classes automatically to reduce S3 costs over time.
+
+Navigate to S3 → Your Bucket → Management → Lifecycle Rules.
+
+
+Click Create Lifecycle Rule and name it: MoveOldFilesToGlacier.
+Scope: Apply to all objects in the bucket.
+
+
+Lifecycle Rule Actions:
+Select Transition current versions of objects between storage classes (required).
+
+
+Set Transition Actions:
+Click Add transition under Current versions:
+Days after object creation: 30
+Storage class: S3 Standard-IA (Infrequent Access)
+Click Add transition again:
+Days after object creation: 90
+Storage class: S3 Glacier Flexible Retrieval
+
+
+Click Create rule.
+
+
+Outcome: This rule automatically moves rarely accessed files to cheaper storage classes and optionally deletes very old files, reducing long-term S3 costs without manual effort.
