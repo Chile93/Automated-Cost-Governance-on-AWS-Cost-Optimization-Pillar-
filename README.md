@@ -100,6 +100,5 @@ As a Solutions Architect focused on **Cost Optimization**, your responsibilities
 
 ## 🏗 Architectural Diagram
 
-*(Insert your architecture diagram or GIF here)*  
-```html
+ 
 <img src="./Architecture.png" alt="Cost Governance Architecture" width="800"/>
